@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>UniVoice Admin</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar"><span class="logo">🛡️ UniVoice Admin</span><nav id="nav" aria-label="Admin"></nav><a href="/">← Back to site</a></header>
+<main id="main" class="wide"></main><div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $=s=>document.querySelector(s),M=$("#main"),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const api=async(p,b,m)=>{const r=await fetch("/api"+p,{method:m||(b?"POST":"GET"),headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined}),j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||"Something went wrong.");return j};
+const A=(p,b,m)=>api("/admin"+p,b,m);
+const when=t=>new Date(t*1000).toLocaleString();
+const toast=m=>{const t=$("#toast");t.textContent=m;t.className="show";clearTimeout(toast.t);toast.t=setTimeout(()=>t.className="",2800)};
+const TABS=[["reports","Reports"],["users","Users"],["content","Posts"],["chats","Chat rooms"],["contacts","Messages to you"],["announce","Announce"]];
+let tab="reports",GID=null;
+const who=u=>u?`<b>${esc(u.real_name)}</b> · ${esc(u.email)}${u.phone?" · 📞 "+esc(u.phone):""} · ID ${esc(u.student_id)} · <span class="tag">@${esc(u.nick)}</span>${u.dn&&u.dn!=u.real_name?` <span class="mute">shown as “${esc(u.dn)}”</span>`:""}${u.banned?' <span class="badge">BANNED</span>':""}`:"Unknown user";
+const run=f=>f().catch(e=>toast(e.message));
+
+async function go(t){tab=t;$("#nav").innerHTML=TABS.map(([k,l])=>`<button class="${k==t?"on":""}" data-go="${k}">${l}</button>`).join("");M.innerHTML="Loading…";await run(()=>({reports,users,content,chats,contacts,announce})[t]())}
+
+async function reports(){const [rs,s]=await Promise.all([A("/reports"),A("/summary")]);
+M.innerHTML=`<div class="stats"><div class="card"><b>${s.openReports}</b><span class="mute">Open reports</span></div><div class="card"><b>${s.users}</b><span class="mute">Users</span></div><div class="card"><b>${s.banned}</b><span class="mute">Banned</span></div><div class="card"><b>${s.newContacts}</b><span class="mute">New messages</span></div></div><h2>Reports</h2>`+
+rs.map(r=>`<div class="card"><span class="tag">${esc(r.category)}</span> <span class="tag">${esc(r.status)}</span> <span class="mute">${esc(r.target_type)} · ${when(r.created_at)}</span>
+<p>${esc(r.details)}</p>${r.text?`<div class="quote">${esc(r.text)}</div>`:""}
+<div class="mute">Reported by: ${r.reporter_id?`${esc(r.rname)} · ${esc(r.remail)}${r.rphone?" · 📞 "+esc(r.rphone):""} · @${esc(r.rnick)}`:"Not logged in"}</div>
+<div class="mute">Reported user: ${r.target?who(r.target):esc(r.target_nick||"Not specified")}</div>
+${r.note?`<div class="mute">Note: ${esc(r.note)}</div>`:""}
+${r.status=="open"?`<div class="row2">${r.text?`<button class="btn danger" data-a="rrem" data-id="${r.id}">Remove content</button>`:""}${r.target&&!r.target.banned?`<button class="btn danger" data-a="rban" data-id="${r.id}" data-u="${r.target.uid}">Ban user</button>`:""}<button class="btn ghost" data-a="rdis" data-id="${r.id}">Dismiss</button></div>`:""}</div>`).join("")||'<div class="card empty">No reports yet.</div>'}
+
+async function users(){const us=await A("/users");M.innerHTML=`<h2>Users (${us.length})</h2><input id="q" placeholder="Search name, email, student ID or nickname" aria-label="Search users"><div id="ul"></div>`;
+const draw=()=>{const q=$("#q").value.toLowerCase();$("#ul").innerHTML=us.filter(u=>[u.real_name,u.email,u.student_id,u.nick].join(" ").toLowerCase().includes(q)).map(u=>`<div class="card grp"><div>${who(u)}<div class="mute">${u.role} · joined ${when(u.created_at)}${u.ban_reason?" · "+esc(u.ban_reason):""}</div></div>
+${u.role=="admin"?"":u.banned?`<button class="btn ghost" data-a="unban" data-id="${u.id}">Unban</button>`:`<button class="btn danger" data-a="ban" data-id="${u.id}">Ban</button>`}</div>`).join("")};
+$("#q").oninput=draw;draw()}
+
+async function content(){const ps=await A("/posts");M.innerHTML=`<h2>Recent posts</h2>`+ps.map(p=>`<div class="card"><span class="tag">${esc(p.category)}</span> <span class="tag">${esc(p.status)}</span> <span class="mute">${when(p.created_at)}</span>
+<p><b>${esc(p.title)}</b> ${esc(p.body)}</p><div class="mute">${who(p)}</div><div class="row2">${p.status=="visible"?`<button class="btn danger" data-a="dpost" data-id="${p.id}">Delete post</button>`:""}<button class="btn ghost" data-a="vc" data-id="${p.id}">View comments</button></div><div id="c${p.id}"></div></div>`).join("")}
+async function comments(id){const cs=await A(`/posts/${id}/comments`);$("#c"+id).innerHTML=cs.map(c=>`<div class="quote">${esc(c.body)}<div class="mute">${who(c)} · ${c.status}</div>${c.status=="visible"?`<button class="btn danger" data-a="dcm" data-id="${c.id}" data-p="${id}">Delete comment</button>`:""}</div>`).join("")||'<div class="mute">No comments.</div>'}
+
+async function chats(){const rs=await A("/rooms");
+const list=rs.map(r=>`<div class="card grp"><div><b>${esc(r.name)}</b> <span class="mute">${r.members} members · created ${when(r.created_at)}</span><div class="mute">Room admin: ${who(r)}</div></div><button class="btn" data-a="og" data-id="${r.id}">Open</button></div>`).join("")||'<div class="card empty">No chat rooms yet.</div>';
+M.innerHTML=`<h2>Chat rooms (${rs.length})</h2><p class="mute">You can open any room, read every message with real identities, and delete anything inappropriate.</p>`+list+'<div id="ms"></div>';if(GID)await msgs()}
+async function msgs(){const [ms,mb]=await Promise.all([A(`/rooms/${GID}/messages`),A(`/rooms/${GID}/members`)]);
+const list=ms.map(m=>`<div class="card"><div>${esc(m.body)}</div><div class="mute">${who(m)} · ${when(m.created_at)} · ${m.status}</div>${m.status=="visible"?`<button class="btn danger" data-a="dmsg" data-id="${m.id}">Delete message</button>`:""}</div>`).join("")||'<div class="card empty">No messages in this room.</div>';
+$("#ms").innerHTML=`<h3>Room #${GID}</h3><div class="card"><b>Members</b>${mb.map(m=>`<div class="mute">${esc(m.status)}: ${who(m)}</div>`).join("")}<div class="row2"><button class="btn danger" data-a="drm" data-id="${GID}">Delete this room</button></div></div>`+list;$("#ms").scrollIntoView()}
+
+async function contacts(){const cs=await A("/contacts");M.innerHTML=`<h2>Messages to you</h2>`+cs.map(c=>`<div class="card"><span class="tag">${esc(c.status)}</span> <span class="mute">${when(c.created_at)}</span><p>${esc(c.message)}</p><div class="mute">${esc(c.name)} · <a href="mailto:${esc(c.email)}">${esc(c.email)}</a></div>${c.status=="new"?`<div class="row2"><button class="btn ghost" data-a="cdone" data-id="${c.id}">Mark as done</button></div>`:""}</div>`).join("")||'<div class="card empty">No messages yet.</div>'}
+
+async function announce(){M.innerHTML=`<div class="card"><h2>Official announcement</h2><p class="mute">Appears pinned at the top of every student’s feed with an Admin badge.</p><textarea id="an" rows="4" maxlength="600" aria-label="Announcement"></textarea><div class="row2"><button class="btn" data-a="ann">Publish announcement</button></div></div>`}
+
+document.addEventListener("click",e=>{const b=e.target.closest("[data-go],[data-a]");if(!b)return;const d=b.dataset,id=+d.id;if(d.go)return go(d.go);
+run(async()=>{switch(d.a){
+case"rrem":if(!confirm("Remove this content?"))return;await A(`/reports/${id}`,{action:"remove"});toast("Content removed");return go("reports");
+case"rban":if(!confirm("Ban this user? They will be blocked immediately and their content hidden."))return;await A(`/reports/${id}`,{action:"ban",user_id:+d.u});toast("User banned");return go("reports");
+case"rdis":await A(`/reports/${id}`,{action:"dismiss"});toast("Report dismissed");return go("reports");
+case"ban":{const reason=prompt("Reason for the ban (shown to the user):");if(reason===null)return;await A(`/users/${id}/ban`,{ban:true,reason});toast("User banned");return go("users")}
+case"unban":await A(`/users/${id}/ban`,{ban:false});toast("User unbanned");return go("users");
+case"dpost":if(!confirm("Delete this post?"))return;await A(`/posts/${id}`,null,"DELETE");return go("content");
+case"vc":return comments(id);
+case"dcm":await A(`/comments/${id}`,null,"DELETE");return comments(+d.p);
+case"og":GID=id;return chats();
+case"drm":if(!confirm("Delete this room and hide all its messages?"))return;await A(`/rooms/${id}`,null,"DELETE");GID=null;toast("Room deleted");return go("chats");
+case"dmsg":if(!confirm("Delete this message?"))return;await A(`/messages/${id}`,null,"DELETE");return msgs();
+case"cdone":await A(`/contacts/${id}`,{});return go("contacts");
+case"ann":await A("/announce",{body:$("#an").value});toast("Announcement published");return go("reports")}})});
+
+(async()=>{const u=await api("/me").catch(()=>null);if(!u||u.role!="admin"){M.innerHTML='<div class="card narrow"><h2>Admins only</h2><p>Log in on the <a href="/">main site</a> with the admin account, then come back here.</p></div>';return}go("reports")})();
+</script>
+</body>
+</html>

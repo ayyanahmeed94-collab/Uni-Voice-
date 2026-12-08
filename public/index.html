@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniVoice – Anonymous Campus Network</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="bar"><span class="logo">🦉 UniVoice</span><nav id="nav" aria-label="Help"></nav></header>
+<main id="main"></main><nav id="tabs" class="tabs" aria-label="Main"></nav><div id="toast" role="status" aria-live="polite"></div>
+<script>
+const $=s=>document.querySelector(s),M=$("#main"),esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const CATS=["Confession","Campus Life","Academics","Events","Lost & Found","Mental Health","Funny","Help"];
+const RC=["Harassment","Online bullying","Hate speech","Threats","Impersonation","Shares personal information","Self-harm concern","Spam or scam","Other"];
+const ADJ=["Quiet","Silent","Brave","Calm","Swift","Gentle","Witty","Sunny","Cosmic","Mellow"],ANI=["Owl","Panda","Fox","Otter","Falcon","Koala","Lynx","Heron","Tiger","Robin"];
+const IC={feed:'<path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',chat:'<path d="M21 11.5a8.5 8.5 0 0 1-12.2 7.6L3 20.5l1.5-5.3A8.5 8.5 0 1 1 21 11.5z"/>',new:'<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><path d="M12 8v8M8 12h8"/>',groups:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 14.2c2.7.2 4.5 2.4 4.5 5.8"/>',me:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"/>'};
+const TABS=[["feed","Home"],["chat","Chat"],["new","New post"],["groups","Groups"],["me","Profile"]];
+const api=async(p,b,m)=>{const r=await fetch("/api"+p,{method:m||(b?"POST":"GET"),headers:{"Content-Type":"application/json"},body:b?JSON.stringify(b):undefined}),j=await r.json().catch(()=>({}));if(!r.ok)throw Error(j.error||"Something went wrong.");return j};
+const ago=t=>{const m=Math.floor((Date.now()/1e3-t)/60);return m<1?"just now":m<60?m+"m ago":m<1440?Math.floor(m/60)+"h ago":Math.floor(m/1440)+"d ago"};
+const av=(o,s=38)=>o.avv!=null?`<img class="av" style="width:${s}px;height:${s}px" src="/api/avatar/${o.uid}?v=${o.avv}" alt="">`:`<span class="av" style="background:${esc(o.color)};width:${s}px;height:${s}px;font-size:${Math.round(s*.42)}px" aria-hidden="true">${esc((o.dn||"?")[0])}</span>`;
+const who=o=>`<button class="avb" data-a="pf" data-id="${o.uid}" aria-label="Open ${esc(o.dn)}’s profile">${av(o)}</button>`,nm=o=>`<button class="nm" data-a="pf" data-id="${o.uid}">${esc(o.dn)}</button>`;
+const toast=m=>{const t=$("#toast");t.textContent=m;t.className="show";clearTimeout(toast.t);toast.t=setTimeout(()=>t.className="",2800)};
+let U=null,cfg={},tab="feed",cat="",R=null,RV=null,E={},PEND=0,timer=null,cur=null;
+const run=f=>f().catch(e=>toast(e.message));
+const loadMe=async()=>{U=await api("/me").catch(()=>null);if(U)U.uid=U.id;return U};
+const rooms=async()=>{const rs=await api("/rooms");PEND=rs.reduce((a,r)=>a+r.pending,0);nav();return rs};
+const act=()=>({feed:"feed",post:"feed",chat:"chat",room:"chat",new:"new",groups:"groups",me:"me"})[tab]||"";
+
+function nav(){$("#nav").innerHTML=[["report","Report"],["contact","Contact"],...(U?[]:[["auth","Log in"]])].map(([t,l])=>`<button class="${tab==t?"on":""}" data-go="${t}">${l}</button>`).join("");
+const tb=$("#tabs");if(!U||U.banned){tb.innerHTML="";return}
+tb.innerHTML=`<div>${TABS.map(([t,l])=>`<button class="${act()==t?"on":""} ${t=="new"?"mid":""}" data-go="${t}" aria-label="${l}" ${act()==t?'aria-current="page"':""}><svg viewBox="0 0 24 24" aria-hidden="true">${IC[t]}</svg>${t=="chat"&&PEND?`<span class="dot">${PEND}</span>`:""}</button>`).join("")}</div>`}
+function go(t){clearInterval(timer);if(location.hash&&U)history.pushState(null,"",location.pathname);tab=t;nav();scrollTo(0,0);
+if(["feed","chat","new","groups","me"].includes(t)&&(!U||U.banned))return U?banned():auth("login");
+run(async()=>({feed,chat,new:newPost,groups,me:()=>profile(U.id),report,contact,auth:()=>auth("login")}[t]||feed)())}
+function route(){const m=/^#(u|p)\/(\d+)$/.exec(location.hash);if(!m||!U||U.banned)return false;run(()=>m[1]=="u"?profile(+m[2]):single(+m[2]));return true}
+addEventListener("hashchange",()=>{if(!route())go(["user","post"].includes(tab)?"feed":tab)});
+
+function auth(mode){const reg=mode=="reg";M.innerHTML=`<div class="card narrow"><h2>${reg?"Create your account":"Log in"}</h2>
+${reg?`<label>Full name<input id="rn" autocomplete="name"></label><label>Student ID<input id="si"></label><label>Phone number<input id="ph" type="tel" autocomplete="tel" placeholder="+92 300 1234567"></label>`:""}
+<label>University email<input id="em" type="email" autocomplete="email"></label><label>Password<input id="pw" type="password" autocomplete="${reg?"new-password":"current-password"}"></label>
+${reg?`<label class="opt"><input type="checkbox" id="cs"> I understand that other students only see the display name I choose, but UniVoice administrators can see my real name, student ID, phone number and email to handle reports and keep everyone safe.</label>`:""}
+<p id="err" class="err" role="alert"></p><button class="btn" id="ok">${reg?"Create account":"Log in"}</button>
+<p class="mute">${reg?"Already have an account?":"New here?"} <a href="#" id="sw">${reg?"Log in":"Create an account"}</a></p></div>`;
+$("#sw").onclick=e=>{e.preventDefault();auth(reg?"login":"reg")};
+$("#ok").onclick=async()=>{try{await api(reg?"/register":"/login",{email:$("#em").value,password:$("#pw").value,...(reg?{real_name:$("#rn").value,student_id:$("#si").value,phone:$("#ph").value,consent:$("#cs").checked}:{})});await loadMe();if(U&&!U.banned)await rooms().catch(()=>{});if(!route())go("feed")}catch(e){$("#err").textContent=e.message}}}
+function banned(){M.innerHTML=`<div class="card narrow"><h2>Your account is suspended</h2><p>${esc(U.ban_reason||"An administrator suspended this account.")}</p><p class="mute">If you think this is a mistake, use the Contact page to reach the administrator.</p><button class="btn ghost" data-a="out">Log out</button></div>`}
+
+const card=p=>`<article class="card">${p.pinned?'<div class="mute">📌 Official announcement</div>':""}<header>${who(p)}<div>${nm(p)}${p.role=="admin"?' <span class="badge">Admin</span>':""}<div class="mute">@${esc(p.nick)} · ${ago(p.created_at)}</div></div><span class="tag">${esc(p.category)}</span></header>
+${p.title?`<h3>${esc(p.title)}</h3>`:""}<p>${esc(p.body)}</p>
+<div class="acts"><button data-a="like" data-id="${p.id}" class="${p.my?"on":""}" aria-pressed="${!!p.my}">👍 ${p.rc}</button><button data-a="cm" data-id="${p.id}">💬 ${p.cc}</button><button data-a="shp" data-id="${p.id}">🔗 Share</button><span class="sp"></span>${p.mine?"":`<button data-a="rp" data-t="post" data-id="${p.id}" data-n="${esc(p.nick)}">⚑ Report</button>`}</div><div id="c${p.id}"></div></article>`;
+
+async function feed(){cur=feed;const ps=await api("/posts"+(cat?"?cat="+encodeURIComponent(cat):""));
+M.innerHTML=`<div class="chips">${["",...CATS].map(c=>`<button class="chip ${cat==c?"on":""}" data-a="cat" data-c="${esc(c)}">${esc(c||"All")}</button>`).join("")}</div>
+${ps.map(card).join("")||'<div class="card empty">🌱 No posts here yet. Tap the + button to share something.</div>'}`}
+function newPost(){M.innerHTML=`<div class="card"><h2>New post</h2><p class="mute">Posting as <b>${esc(U.dn)}</b> (@${esc(U.nick)}). Change how you appear in Profile → Edit profile.</p>
+<select id="pc" aria-label="Category">${CATS.map(c=>`<option>${esc(c)}</option>`).join("")}</select><input id="pt" placeholder="Title (optional)" maxlength="80" aria-label="Title"><textarea id="px" rows="5" maxlength="600" placeholder="What’s on your mind?" aria-label="Post text"></textarea>
+<div id="pw" class="warn" hidden>💙 This sounds like a hard topic. You’re not alone. Please reach out to someone you trust or your campus counselling service.</div>
+<p class="fine">🔒 Only your display name is shown. Administrators may review reported content. Never share phone numbers or addresses.</p><button class="btn" data-a="pp">Post</button></div>`}
+async function single(id){cur=()=>single(id);tab="post";nav();const p=await api("/posts/"+id);M.innerHTML=`<p><button class="btn ghost" data-go="feed">← Home</button></p>`+card(p)}
+async function comments(id){const box=$("#c"+id);if(box.innerHTML){box.innerHTML="";return}const cs=await api(`/posts/${id}/comments`);
+box.innerHTML=cs.map(c=>`<div class="cm">${who(c)}<div>${nm(c)} <span class="mute">${ago(c.created_at)}</span><div>${esc(c.body)}</div></div></div>`).join("")
++`<div class="cin"><input id="ci${id}" maxlength="280" placeholder="Reply as ${esc(U.dn)}" aria-label="Write a reply"><button class="btn" data-a="cp" data-id="${id}">Reply</button></div>`}
+async function share(h,t){const url=location.origin+"/"+h;try{if(navigator.share){await navigator.share({title:"UniVoice",text:t,url});return}}catch(e){if(e.name=="AbortError")return}try{await navigator.clipboard.writeText(url);toast("Link copied. Send it to anyone on UniVoice.")}catch(e){prompt("Copy this link:",url)}}
+
+async function profile(id){const u=await api("/users/"+id),mine=U.id==id;cur=()=>profile(id);tab=mine?"me":"user";clearInterval(timer);nav();
+M.innerHTML=`<div class="card prof">${av(u,84)}<h2>${esc(u.dn)}${u.role=="admin"?' <span class="badge">Admin</span>':""}</h2><div class="mute">@${esc(u.nick)} · ${u.posts.length} post${u.posts.length==1?"":"s"}</div>
+<div class="row2 c"><button class="btn ghost" data-a="shu" data-id="${u.uid}">🔗 Share profile</button>${mine?'<button class="btn" data-a="edit">Edit profile</button>':`<button class="btn ghost" data-a="rp" data-t="user" data-id="${u.uid}" data-n="${esc(u.nick)}">⚑ Report</button>`}</div>
+${mine?`<div class="row2 c"><button class="btn ghost" data-a="out">Log out</button>${U.role=="admin"?'<a class="btn ghost" style="text-decoration:none" href="/admin.html">Admin panel</a>':""}</div><p class="fine">Administrators can see your real name, student ID, phone and email for safety and moderation. Other students never can.</p>`:""}</div>
+<h3>Posts</h3>${u.posts.map(card).join("")||'<div class="card empty">No posts yet.</div>'}`}
+const pick=f=>new Promise((ok,no)=>{const i=new Image,r=new FileReader;r.onload=()=>{i.onload=()=>{const c=document.createElement("canvas");c.width=c.height=128;const s=Math.min(i.width,i.height);c.getContext("2d").drawImage(i,(i.width-s)/2,(i.height-s)/2,s,s,0,0,128,128);ok(c.toDataURL("image/jpeg",.8))};i.onerror=()=>no(Error("That image can’t be read."));i.src=r.result};r.readAsDataURL(f)});
+function edit(){E={};M.innerHTML=`<div class="card narrow"><h2>Edit profile</h2><div class="prof"><span id="pv">${av(U,84)}</span><div class="row2 c"><label class="btn ghost" style="margin:0">Choose photo<input id="pf" type="file" accept="image/*" style="display:none"></label><button class="btn ghost" data-a="rmav">Remove photo</button></div></div>
+<label>Display name (shown on your posts, comments and chats)<input id="dn" maxlength="40" value="${esc(U.dn)}"></label>
+<div class="row2"><button class="btn ghost" data-a="real">Use my real name</button><button class="btn ghost" data-a="rand">Random anonymous name</button></div>
+<label>Username (your unique @handle)<input id="un" maxlength="20" value="${esc(U.nick)}" autocapitalize="off"></label>
+<p class="fine">You decide how you appear: invent your own anonymous name or use your real name. Administrators can always see your real identity.</p>
+<div class="row2"><button class="btn" data-a="saveprof">Save</button><button class="btn ghost" data-go="me">Cancel</button></div></div>`;
+$("#pf").onchange=async e=>{const f=e.target.files[0];if(!f)return;try{E.avatar=await pick(f);$("#pv").innerHTML=`<img class="av" style="width:84px;height:84px" src="${E.avatar}" alt="Your new profile picture">`}catch(x){toast(x.message)}}}
+
+const rc=r=>`data-id="${r.id}" data-n="${esc(r.name)}" data-o="${r.owner_id==U.id?1:0}"`;
+async function chat(){cur=chat;const rs=await rooms(),my=rs.filter(r=>U.role=="admin"||r.mine=="member");
+M.innerHTML=`<h2>Chats</h2>${U.role=="admin"?'<p class="fine">As site admin you can open any room.</p>':""}`+my.map(r=>`<div class="card grp"><div><b>${esc(r.name)}</b> ${r.owner_id==U.id?'<span class="tag">Room admin</span>':""} ${r.pending?`<span class="pill">${r.pending} request${r.pending>1?"s":""}</span>`:""}<div class="mute">${r.members} members · by ${esc(r.owner)}</div></div><button class="btn" data-a="og" ${rc(r)}>Open</button></div>`).join("")||'<div class="card empty">No chats yet. Join or create a room in Groups.</div>'}
+async function groups(){cur=groups;const rs=await rooms();
+M.innerHTML=`<div class="grp" style="margin-bottom:1rem"><h2>Groups</h2><button class="btn" data-a="nr">＋ Create room</button></div><div id="nrf"></div>`+rs.map(r=>{const m=r.mine;return `<div class="card grp"><div><b>${esc(r.name)}</b> ${r.owner_id==U.id?'<span class="tag">Your room</span>':""}<div class="mute">${esc(r.description)}</div><div class="mute">${r.members} members · by ${esc(r.owner)}</div></div>
+${m=="member"||U.role=="admin"?`<button class="btn" data-a="og" ${rc(r)}>Open</button>`:m=="pending"?'<button class="btn ghost" disabled>Requested</button>':m=="kicked"?'<button class="btn ghost" disabled>Removed</button>':`<button class="btn ghost" data-a="jn" data-id="${r.id}">Request to join</button>`}</div>`}).join("")||'<div class="card empty">No rooms yet. Create the first one.</div>'}
+async function room(id,name,owner){RV={id,name,owner};cur=()=>room(id,name,owner);tab="room";nav();
+M.innerHTML=`<div class="card"><div class="chead"><button class="icon" data-go="chat" aria-label="Back to chats">←</button><b style="flex:1">${esc(name)}</b>${owner?'<button class="btn ghost" data-a="mg">Manage</button>':""}</div><div id="mgp"></div><div id="ms" class="msgs" aria-live="polite"></div>
+<div class="cin"><input id="mi" maxlength="300" placeholder="Message the room" aria-label="Message"><button class="btn" data-a="send">Send</button></div>
+<p class="fine">Members join with the room admin’s approval and appear with their chosen display names. The site administrator can review chats for safety.</p></div>`;
+$("#mi").onkeydown=e=>{if(e.key=="Enter")run(send)};await load();clearInterval(timer);timer=setInterval(()=>load().catch(()=>{}),5000)}
+async function load(){const ms=await api(`/rooms/${RV.id}/messages`),el=$("#ms");if(!el)return;
+el.innerHTML=ms.map(m=>`<div class="msg ${m.mine?"mine":""}">${m.mine?"":who(m)}<div class="bub"><small>${m.mine?"You":nm(m)} · ${ago(m.created_at)}</small>${esc(m.body)}${m.mine?"":`<button class="lnk" data-a="rp" data-t="message" data-id="${m.id}" data-n="${esc(m.nick)}" aria-label="Report message">⚑</button>`}</div></div>`).join("")||'<div class="empty">No messages yet. Say hi 👋</div>';el.scrollTop=el.scrollHeight}
+async function send(){const i=$("#mi");await api(`/rooms/${RV.id}/messages`,{body:i.value});i.value="";await load();$("#mi").focus()}
+async function drawManage(){const m=await api(`/rooms/${RV.id}/manage`),row=p=>`${av(p,30)}<span>${esc(p.dn)} <span class="mute">@${esc(p.nick)}</span></span>`;
+$("#mgp").innerHTML=`<div class="card" style="background:var(--bg)"><b>Join requests (${m.requests.length})</b>${m.requests.map(p=>`<div class="mem"><span>${row(p)}</span><span><button class="btn" data-a="ap" data-id="${p.uid}">Approve</button> <button class="btn ghost" data-a="dc" data-id="${p.uid}">Decline</button></span></div>`).join("")||'<div class="mute">No pending requests.</div>'}
+<b style="display:block;margin-top:1rem">Members (${m.members.length})</b>${m.members.map(p=>`<div class="mem"><span>${row(p)}</span>${p.uid==U.id?'<span class="tag">You</span>':`<button class="btn danger" data-a="kk" data-id="${p.uid}">Remove</button>`}</div>`).join("")}</div>`}
+
+function report(){const p=R;R=null;M.innerHTML=`<div class="card narrow"><h2>Report a problem</h2><p class="mute">Anyone can report harassment, online bullying or other harmful behaviour. You don’t need an account. The administrator reviews every report.</p>
+${p?`<div class="warn">Reporting a ${esc(p.t)} by ${esc(p.n)}</div>`:""}
+<label>What happened?<select id="rc">${RC.map(c=>`<option>${esc(c)}</option>`).join("")}</select></label>
+<label>Nickname of the user (optional)<input id="rn" maxlength="60" value="${esc(p?p.n:"")}" placeholder="e.g. QuietOwl_27"></label>
+<label>Details<textarea id="rd" rows="5" maxlength="1000" placeholder="Tell us what happened, where, and when."></textarea></label>
+<p id="err" class="err" role="alert"></p><button class="btn" id="ok">Send report</button></div>`;
+$("#ok").onclick=async()=>{try{await api("/report",{category:$("#rc").value,target_nick:$("#rn").value,target_type:p?p.t:"user",target_id:p?p.id:null,details:$("#rd").value});M.innerHTML='<div class="card narrow"><h2 class="ok">Report sent ✓</h2><p>Thank you. An administrator will review it. If someone is in danger, contact campus security or local emergency services right away.</p></div>'}catch(e){$("#err").textContent=e.message}}}
+function contact(){M.innerHTML=`<div class="card narrow"><h2>Contact the administrator</h2><p class="mute">Questions, appeals or feedback? Send me a message directly.${cfg.contactEmail?` Or email <a href="mailto:${esc(cfg.contactEmail)}">${esc(cfg.contactEmail)}</a>.`:""}</p>
+<label>Your name<input id="cn" maxlength="80"></label><label>Your email (so I can reply)<input id="ce" type="email"></label><label>Message<textarea id="cm" rows="5" maxlength="2000"></textarea></label>
+<p id="err" class="err" role="alert"></p><button class="btn" id="ok">Send message</button></div>`;
+$("#ok").onclick=async()=>{try{await api("/contact",{name:$("#cn").value,email:$("#ce").value,message:$("#cm").value});M.innerHTML='<div class="card narrow"><h2 class="ok">Message sent ✓</h2><p>Thanks. I’ll reply to the email you gave.</p></div>'}catch(e){$("#err").textContent=e.message}}}
+
+document.addEventListener("click",e=>{const b=e.target.closest("[data-go],[data-a]");if(!b)return;const d=b.dataset,id=+d.id;if(d.go)return go(d.go);
+run(async()=>{switch(d.a){
+case"cat":cat=d.c;return feed();
+case"pp":await api("/posts",{category:$("#pc").value,title:$("#pt").value,body:$("#px").value});toast("Your post was submitted ✓");return go("feed");
+case"like":await api(`/posts/${id}/like`,{});return cur();
+case"cm":return comments(id);
+case"cp":await api(`/posts/${id}/comments`,{body:$("#ci"+id).value});$("#c"+id).innerHTML="";return comments(id);
+case"shp":return share("#p/"+id,"A post on UniVoice");
+case"shu":return share("#u/"+id,"A profile on UniVoice");
+case"pf":location.hash="#u/"+id;return;
+case"rp":R={t:d.t,id,n:d.n};return go("report");
+case"edit":return edit();
+case"rmav":E.avatar="";$("#pv").innerHTML=av({dn:U.dn,color:U.color,avv:null},84);return;
+case"real":$("#dn").value=U.real_name;return;
+case"rand":$("#dn").value=ADJ[Math.floor(Math.random()*10)]+ANI[Math.floor(Math.random()*10)]+"_"+(10+Math.floor(Math.random()*90));return;
+case"saveprof":await api("/profile",{display_name:$("#dn").value,username:$("#un").value,...(E.avatar!==undefined?{avatar:E.avatar}:{})});await loadMe();toast("Profile saved ✓");return go("me");
+case"nr":$("#nrf").innerHTML=$("#nrf").innerHTML?"":`<div class="card"><b>Create a room</b><p class="fine">You become the room admin. People must request to join and you approve them.</p><input id="rnm" maxlength="40" placeholder="Room name" aria-label="Room name"><input id="rds" maxlength="140" placeholder="What is this room about?" aria-label="Description" style="margin-top:.5rem"><div class="row2"><button class="btn" data-a="mkr">Create room</button></div></div>`;return;
+case"mkr":await api("/rooms",{name:$("#rnm").value,description:$("#rds").value});toast("Room created ✓");return groups();
+case"jn":await api(`/rooms/${id}/join`,{});toast("Request sent to the room admin");return groups();
+case"og":return room(id,d.n,d.o=="1");
+case"send":return send();
+case"mg":if($("#mgp").innerHTML){$("#mgp").innerHTML="";return}return drawManage();
+case"ap":case"dc":await api(`/rooms/${RV.id}/requests/${id}`,{approve:d.a=="ap"});return drawManage();
+case"kk":if(!confirm("Remove this person from the room? They won’t be able to rejoin."))return;await api(`/rooms/${RV.id}/kick/${id}`,{});return drawManage();
+case"out":await api("/logout",{});U=null;PEND=0;history.replaceState(null,"",location.pathname);return go("auth")}})});
+document.addEventListener("input",e=>{if((e.target.id=="px"||e.target.id=="pc")&&$("#pw"))$("#pw").hidden=!(/suicid|self.?harm|kill myself|end it all|hopeless/i.test($("#px").value)||$("#pc").value=="Mental Health")});
+(async()=>{await loadMe();cfg=await api("/config").catch(()=>({}));if(U&&!U.banned)await rooms().catch(()=>{});if(!route())go("feed")})();
+</script>
+</body>
+</html>

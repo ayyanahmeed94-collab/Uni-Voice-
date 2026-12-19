@@ -47,8 +47,23 @@
     const field = picker.closest(".emoji-field");
     const toggle = field.querySelector(".emoji-toggle");
     picker.hidden = true;
+    picker.style.left = "";
+    picker.style.right = "";
     field.classList.remove("opens-up");
     toggle.setAttribute("aria-expanded", "false");
+  }
+
+  function positionPicker(picker) {
+    const host = picker.closest(".emoji-field");
+    const hostRect = host.getBoundingClientRect();
+    const pickerWidth = picker.getBoundingClientRect().width;
+    const maxLeft = Math.max(8, window.innerWidth - pickerWidth - 8);
+    const left = Math.max(
+      8,
+      Math.min(hostRect.right - pickerWidth, maxLeft),
+    );
+    picker.style.left = `${left - hostRect.left}px`;
+    picker.style.right = "auto";
   }
 
   function closeOtherPickers(except) {
@@ -177,8 +192,11 @@
         );
         const spaceBelow = lowerBoundary - host.getBoundingClientRect().bottom;
         host.classList.toggle("opens-up", spaceBelow < 250);
+        picker.hidden = false;
+        positionPicker(picker);
+      } else {
+        closePicker(picker);
       }
-      picker.hidden = !opening;
       toggle.setAttribute("aria-expanded", String(opening));
       return;
     }
@@ -215,6 +233,12 @@
       .querySelector(".emoji-toggle");
     closePicker(picker);
     toggle.focus();
+  });
+
+  window.addEventListener("resize", () => {
+    document
+      .querySelectorAll(".emoji-picker:not([hidden])")
+      .forEach(positionPicker);
   });
 
   const observer = new MutationObserver((records) => {

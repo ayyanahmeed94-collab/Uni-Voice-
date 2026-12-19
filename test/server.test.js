@@ -234,6 +234,76 @@ test("health, authentication boundaries, CSRF guard, and student flows", async (
   assert.equal(posts.length, 1);
   assert.equal(posts[0].title, "Test post");
 
+  const likePost = async () =>
+    fetch(`${baseUrl}/api/posts/${posts[0].id}/like`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: studentCookie,
+        Origin: baseUrl,
+      },
+      body: "{}",
+    });
+  assert.equal((await likePost()).status, 200);
+  let likedPosts = await json(
+    await fetch(`${baseUrl}/api/posts`, {
+      headers: { Cookie: studentCookie },
+    }),
+  );
+  assert.equal(likedPosts[0].rc, 1);
+  assert.equal(likedPosts[0].my, 1);
+  assert.equal((await likePost()).status, 200);
+  likedPosts = await json(
+    await fetch(`${baseUrl}/api/posts`, {
+      headers: { Cookie: studentCookie },
+    }),
+  );
+  assert.equal(likedPosts[0].rc, 0);
+  assert.equal(likedPosts[0].my, 0);
+
+  const commentResponse = await fetch(
+    `${baseUrl}/api/posts/${posts[0].id}/comments`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: studentCookie,
+        Origin: baseUrl,
+      },
+      body: JSON.stringify({ body: "A useful reply ✨" }),
+    },
+  );
+  assert.equal(commentResponse.status, 200);
+  const comments = await json(
+    await fetch(`${baseUrl}/api/posts/${posts[0].id}/comments`, {
+      headers: { Cookie: studentCookie },
+    }),
+  );
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].body, "A useful reply ✨");
+  assert.equal("email" in comments[0], false);
+
+  const profileResponse = await fetch(`${baseUrl}/api/profile`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: studentCookie,
+      Origin: baseUrl,
+    },
+    body: JSON.stringify({
+      display_name: "Study Buddy✨",
+      username: "test_student_1",
+    }),
+  });
+  assert.equal(profileResponse.status, 200);
+  const updatedStudent = await json(
+    await fetch(`${baseUrl}/api/me`, {
+      headers: { Cookie: studentCookie },
+    }),
+  );
+  assert.equal(updatedStudent.dn, "Study Buddy✨");
+  assert.equal(updatedStudent.nick, "test_student_1");
+
   const missingPostComments = await fetch(`${baseUrl}/api/posts/999/comments`, {
     headers: { Cookie: studentCookie },
   });
@@ -268,6 +338,124 @@ test("health, authentication boundaries, CSRF guard, and student flows", async (
   });
   assert.equal(adminUsers.status, 200);
   assert.equal((await json(adminUsers)).length, 2);
+
+  const secondRegistration = await fetch(`${baseUrl}/api/register`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "second@example.edu",
+      real_name: "Second Student",
+      student_id: "T-102",
+      phone: "+15551234568",
+      password: "second-test-password",
+      consent: true,
+    }),
+  });
+  assert.equal(secondRegistration.status, 200);
+  const secondStudentCookie = cookieFrom(secondRegistration);
+  const secondStudent = await json(
+    await fetch(`${baseUrl}/api/me`, {
+      headers: { Cookie: secondStudentCookie },
+    }),
+  );
+
+  const roomResponse = await fetch(`${baseUrl}/api/rooms`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: studentCookie,
+      Origin: baseUrl,
+    },
+    body: JSON.stringify({
+      name: "Test room",
+      description: "Integration room.",
+    }),
+  });
+  assert.equal(roomResponse.status, 200);
+  const roomId = (await json(roomResponse)).id;
+
+  const joinResponse = await fetch(`${baseUrl}/api/rooms/${roomId}/join`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: secondStudentCookie,
+      Origin: baseUrl,
+    },
+    body: "{}",
+  });
+  assert.equal(joinResponse.status, 200);
+  const pendingMessages = await fetch(
+    `${baseUrl}/api/rooms/${roomId}/messages`,
+    { headers: { Cookie: secondStudentCookie } },
+  );
+  assert.equal(pendingMessages.status, 403);
+
+  const pendingRequests = await json(
+    await fetch(`${baseUrl}/api/rooms/${roomId}/manage`, {
+      headers: { Cookie: studentCookie },
+    }),
+  );
+  assert.equal(pendingRequests.requests.length, 1);
+  assert.equal(pendingRequests.requests[0].uid, secondStudent.id);
+
+  const approveRequest = await fetch(
+    `${baseUrl}/api/rooms/${roomId}/requests/${secondStudent.id}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: studentCookie,
+        Origin: baseUrl,
+      },
+      body: JSON.stringify({ approve: true }),
+    },
+  );
+  assert.equal(approveRequest.status, 200);
+  const sendMessage = await fetch(
+    `${baseUrl}/api/rooms/${roomId}/messages`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: secondStudentCookie,
+        Origin: baseUrl,
+      },
+      body: JSON.stringify({ body: "Hello room ✨" }),
+    },
+  );
+  assert.equal(sendMessage.status, 200);
+  const roomMessages = await json(
+    await fetch(`${baseUrl}/api/rooms/${roomId}/messages`, {
+      headers: { Cookie: studentCookie },
+    }),
+  );
+  assert.equal(roomMessages.length, 1);
+  assert.equal(roomMessages[0].body, "Hello room ✨");
+  assert.equal(roomMessages[0].mine, 0);
+
+  const kickMember = await fetch(
+    `${baseUrl}/api/rooms/${roomId}/kick/${secondStudent.id}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Cookie: studentCookie,
+        Origin: baseUrl,
+      },
+      body: "{}",
+    },
+  );
+  assert.equal(kickMember.status, 200);
+  const kickedJoin = await fetch(`${baseUrl}/api/rooms/${roomId}/join`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Cookie: secondStudentCookie,
+      Origin: baseUrl,
+    },
+    body: "{}",
+  });
+  assert.equal(kickedJoin.status, 403);
 
   const backupDirectory = path.join(temporaryDirectory, "backups");
   const backup = spawnSync(
@@ -334,4 +522,22 @@ test("health, authentication boundaries, CSRF guard, and student flows", async (
     headers: { Cookie: studentCookie },
   });
   assert.deepEqual(await json(remainingPosts), []);
+
+  const contactResponse = await fetch(`${baseUrl}/api/contact`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: baseUrl },
+    body: JSON.stringify({
+      name: "Test visitor",
+      email: "visitor@example.edu",
+      message: "A valid contact request.",
+    }),
+  });
+  assert.equal(contactResponse.status, 200);
+  const contactList = await json(
+    await fetch(`${baseUrl}/api/admin/contacts`, {
+      headers: { Cookie: adminCookie },
+    }),
+  );
+  assert.equal(contactList.length, 1);
+  assert.equal(contactList[0].email, "visitor@example.edu");
 });

@@ -2,8 +2,16 @@
   "name": "univoice",
   "version": "1.0.0",
   "private": true,
-  "scripts": { "start": "node server.js" },
-  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test",
+    "db:backup": "node scripts/backup.js",
+    "demo:seed": "node scripts/seed-demo.js",
+    "demo:clear": "node scripts/seed-demo.js --clear"
+  },
+  "engines": {
+    "node": ">=18"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^11.3.0",
